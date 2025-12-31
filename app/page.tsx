@@ -118,7 +118,15 @@ export default function Home() {
   }
 
   const handleClick = () => {
-    const burst = []
+    const burst: Array<{
+      x: number
+      y: number
+      vx: number
+      vy: number
+      size: number
+      color: string
+      life: number
+    }> = []
     for (let i = 0; i < 30; i++) {
       const angle = (Math.PI * 2 * i) / 30
       const speed = 5
