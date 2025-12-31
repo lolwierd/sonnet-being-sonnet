@@ -2,20 +2,22 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+interface Organism {
+  x: number
+  y: number
+  age: number
+  maxAge: number
+  type: 'flower' | 'spiral' | 'web' | 'star' | 'pulse'
+  hue: number
+  size: number
+  rotation: number
+}
+
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [particles, setParticles] = useState<Array<{
-    x: number
-    y: number
-    vx: number
-    vy: number
-    size: number
-    color: string
-    life: number
-  }>>([])
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
-  const [mode, setMode] = useState<'attract' | 'repel' | 'rainbow'>('attract')
-  const [showControls, setShowControls] = useState(true)
+  const [organisms, setOrganisms] = useState<Organism[]>([])
+  const [selectedType, setSelectedType] = useState<Organism['type']>('flower')
+  const animationRef = useRef<number>()
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -33,229 +35,266 @@ export default function Home() {
     }
 
     window.addEventListener('resize', handleResize)
-
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const drawFlower = (org: Organism, progress: number) => {
+      const petals = 8
+      const radius = org.size * progress
+
+      for (let i = 0; i < petals; i++) {
+        const angle = (Math.PI * 2 * i) / petals + org.rotation
+        const petalX = org.x + Math.cos(angle) * radius
+        const petalY = org.y + Math.sin(angle) * radius
+
+        ctx.beginPath()
+        ctx.arc(petalX, petalY, radius * 0.4, 0, Math.PI * 2)
+        ctx.fillStyle = `hsla(${org.hue}, 70%, 60%, ${0.6 * (1 - progress)})`
+        ctx.fill()
+      }
+
+      ctx.beginPath()
+      ctx.arc(org.x, org.y, radius * 0.3, 0, Math.PI * 2)
+      ctx.fillStyle = `hsla(${(org.hue + 60) % 360}, 80%, 70%, 0.8)`
+      ctx.fill()
+    }
+
+    const drawSpiral = (org: Organism, progress: number) => {
+      const points = 100
+      ctx.beginPath()
+
+      for (let i = 0; i < points * progress; i++) {
+        const angle = (i / points) * Math.PI * 6 + org.rotation
+        const radius = (i / points) * org.size * progress
+        const x = org.x + Math.cos(angle) * radius
+        const y = org.y + Math.sin(angle) * radius
+
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+
+      ctx.strokeStyle = `hsla(${org.hue}, 80%, 60%, ${0.7 * (1 - progress * 0.5)})`
+      ctx.lineWidth = 3
+      ctx.stroke()
+    }
+
+    const drawWeb = (org: Organism, progress: number) => {
+      const lines = 12
+      const radius = org.size * progress
+
+      for (let i = 0; i < lines; i++) {
+        const angle = (Math.PI * 2 * i) / lines + org.rotation
+        ctx.beginPath()
+        ctx.moveTo(org.x, org.y)
+        ctx.lineTo(
+          org.x + Math.cos(angle) * radius,
+          org.y + Math.sin(angle) * radius
+        )
+        ctx.strokeStyle = `hsla(${org.hue}, 60%, 50%, ${0.4 * (1 - progress)})`
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+
+      for (let ring = 1; ring <= 3; ring++) {
+        ctx.beginPath()
+        ctx.arc(org.x, org.y, (radius / 3) * ring, 0, Math.PI * 2)
+        ctx.strokeStyle = `hsla(${org.hue}, 60%, 50%, ${0.3 * (1 - progress)})`
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+      }
+    }
+
+    const drawStar = (org: Organism, progress: number) => {
+      const points = 5
+      const outerRadius = org.size * progress
+      const innerRadius = outerRadius * 0.4
+
+      ctx.beginPath()
+      for (let i = 0; i < points * 2; i++) {
+        const angle = (Math.PI * i) / points + org.rotation
+        const radius = i % 2 === 0 ? outerRadius : innerRadius
+        const x = org.x + Math.cos(angle) * radius
+        const y = org.y + Math.sin(angle) * radius
+
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.closePath()
+
+      ctx.fillStyle = `hsla(${org.hue}, 80%, 60%, ${0.5 * (1 - progress * 0.7)})`
+      ctx.fill()
+      ctx.strokeStyle = `hsla(${org.hue + 30}, 90%, 70%, ${0.8 * (1 - progress * 0.5)})`
+      ctx.lineWidth = 2
+      ctx.stroke()
+    }
+
+    const drawPulse = (org: Organism, progress: number) => {
+      const rings = 5
+
+      for (let i = 0; i < rings; i++) {
+        const ringProgress = (progress * rings - i) / rings
+        if (ringProgress > 0 && ringProgress < 1) {
+          const radius = org.size * ringProgress
+          const alpha = (1 - ringProgress) * 0.6
+
+          ctx.beginPath()
+          ctx.arc(org.x, org.y, radius, 0, Math.PI * 2)
+          ctx.strokeStyle = `hsla(${org.hue}, 70%, 60%, ${alpha})`
+          ctx.lineWidth = 4
+          ctx.stroke()
+        }
+      }
+    }
+
     const animate = () => {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.02)'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-      setParticles(prev => {
-        const updated = prev
-          .map(p => {
-            const dx = mousePos.x - p.x
-            const dy = mousePos.y - p.y
-            const dist = Math.sqrt(dx * dx + dy * dy)
-            const force = mode === 'repel' ? -0.5 : 0.5
-
-            if (dist < 200 && dist > 0) {
-              const angle = Math.atan2(dy, dx)
-              p.vx += Math.cos(angle) * force
-              p.vy += Math.sin(angle) * force
-            }
-
-            p.vx *= 0.95
-            p.vy *= 0.95
-
-            p.x += p.vx
-            p.y += p.vy
-            p.life -= 0.01
-
-            if (p.x < 0 || p.x > canvas.width) p.vx *= -0.8
-            if (p.y < 0 || p.y > canvas.height) p.vy *= -0.8
-
-            p.x = Math.max(0, Math.min(canvas.width, p.x))
-            p.y = Math.max(0, Math.min(canvas.height, p.y))
-
-            return p
-          })
-          .filter(p => p.life > 0)
+      setOrganisms(prev => {
+        const updated = prev.map(org => ({
+          ...org,
+          age: org.age + 1,
+          rotation: org.rotation + 0.01
+        })).filter(org => org.age < org.maxAge)
 
         return updated
       })
 
-      particles.forEach(p => {
-        ctx.beginPath()
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
-        ctx.fillStyle = p.color
-        ctx.globalAlpha = p.life
-        ctx.fill()
-        ctx.globalAlpha = 1
+      organisms.forEach(org => {
+        const progress = org.age / org.maxAge
+
+        switch (org.type) {
+          case 'flower':
+            drawFlower(org, progress)
+            break
+          case 'spiral':
+            drawSpiral(org, progress)
+            break
+          case 'web':
+            drawWeb(org, progress)
+            break
+          case 'star':
+            drawStar(org, progress)
+            break
+          case 'pulse':
+            drawPulse(org, progress)
+            break
+        }
       })
 
-      requestAnimationFrame(animate)
+      animationRef.current = requestAnimationFrame(animate)
     }
 
     animate()
-  }, [particles, mousePos, mode])
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    setMousePos({ x: e.clientX, y: e.clientY })
-
-    const colors = mode === 'rainbow'
-      ? [`hsl(${Math.random() * 360}, 70%, 60%)`]
-      : ['#00f0ff', '#ff00f0', '#f0ff00', '#00ff00', '#ff6b00']
-
-    for (let i = 0; i < 3; i++) {
-      setParticles(prev => [...prev, {
-        x: e.clientX + (Math.random() - 0.5) * 20,
-        y: e.clientY + (Math.random() - 0.5) * 20,
-        vx: (Math.random() - 0.5) * 2,
-        vy: (Math.random() - 0.5) * 2,
-        size: Math.random() * 8 + 2,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        life: 1
-      }])
+    return () => {
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current)
+      }
     }
+  }, [organisms])
+
+  const handleClick = (e: React.MouseEvent) => {
+    const newOrganism: Organism = {
+      x: e.clientX,
+      y: e.clientY,
+      age: 0,
+      maxAge: 200,
+      type: selectedType,
+      hue: Math.random() * 360,
+      size: 60 + Math.random() * 80,
+      rotation: Math.random() * Math.PI * 2
+    }
+
+    setOrganisms(prev => [...prev, newOrganism])
   }
 
-  const handleClick = () => {
-    const burst: Array<{
-      x: number
-      y: number
-      vx: number
-      vy: number
-      size: number
-      color: string
-      life: number
-    }> = []
-    for (let i = 0; i < 30; i++) {
-      const angle = (Math.PI * 2 * i) / 30
-      const speed = 5
-      burst.push({
-        x: mousePos.x,
-        y: mousePos.y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        size: Math.random() * 6 + 3,
-        color: mode === 'rainbow'
-          ? `hsl(${(360 * i) / 30}, 80%, 60%)`
-          : ['#ff0080', '#8000ff', '#00ff80', '#ffff00'][Math.floor(Math.random() * 4)],
-        life: 1
-      })
-    }
-    setParticles(prev => [...prev, ...burst])
-  }
+  const types: Array<{ type: Organism['type']; label: string; emoji: string }> = [
+    { type: 'flower', label: 'Flower', emoji: '🌸' },
+    { type: 'spiral', label: 'Spiral', emoji: '🌀' },
+    { type: 'web', label: 'Web', emoji: '🕸️' },
+    { type: 'star', label: 'Star', emoji: '⭐' },
+    { type: 'pulse', label: 'Pulse', emoji: '💫' }
+  ]
 
   return (
-    <div style={{ width: '100vw', height: '100vh', position: 'relative', background: '#000' }}>
+    <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
       <canvas
         ref={canvasRef}
-        onMouseMove={handleMouseMove}
         onClick={handleClick}
-        style={{ display: 'block' }}
+        style={{ display: 'block', cursor: 'crosshair' }}
       />
 
-      {showControls && (
-        <div style={{
-          position: 'absolute',
-          top: 20,
-          left: 20,
-          color: '#fff',
-          fontFamily: 'monospace',
-          fontSize: '14px',
-          background: 'rgba(0,0,0,0.7)',
-          padding: '15px',
-          borderRadius: '8px',
-          userSelect: 'none'
-        }}>
-          <div style={{ marginBottom: '10px', fontSize: '16px', fontWeight: 'bold' }}>
-            ✨ PARTICLE PLAYGROUND ✨
-          </div>
-          <div style={{ marginBottom: '8px' }}>Move mouse: Create particles</div>
-          <div style={{ marginBottom: '15px' }}>Click: Burst effect</div>
-
-          <div style={{ marginBottom: '8px' }}>Mode:</div>
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '15px' }}>
-            <button
-              onClick={() => setMode('attract')}
-              style={{
-                padding: '8px 12px',
-                background: mode === 'attract' ? '#00f0ff' : '#333',
-                color: mode === 'attract' ? '#000' : '#fff',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                fontFamily: 'monospace'
-              }}
-            >
-              Attract
-            </button>
-            <button
-              onClick={() => setMode('repel')}
-              style={{
-                padding: '8px 12px',
-                background: mode === 'repel' ? '#ff00f0' : '#333',
-                color: mode === 'repel' ? '#000' : '#fff',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                fontFamily: 'monospace'
-              }}
-            >
-              Repel
-            </button>
-            <button
-              onClick={() => setMode('rainbow')}
-              style={{
-                padding: '8px 12px',
-                background: mode === 'rainbow' ? 'linear-gradient(90deg, #ff0080, #8000ff, #00ff80)' : '#333',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                fontFamily: 'monospace'
-              }}
-            >
-              Rainbow
-            </button>
-          </div>
-
+      <div style={{
+        position: 'absolute',
+        bottom: 20,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        gap: '10px',
+        background: 'rgba(0, 0, 0, 0.8)',
+        padding: '15px 20px',
+        borderRadius: '50px',
+        backdropFilter: 'blur(10px)'
+      }}>
+        {types.map(({ type, label, emoji }) => (
           <button
-            onClick={() => setShowControls(false)}
+            key={type}
+            onClick={() => setSelectedType(type)}
             style={{
-              padding: '6px 10px',
-              background: '#555',
+              padding: '12px 20px',
+              background: selectedType === type
+                ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+                : 'rgba(255, 255, 255, 0.1)',
               color: '#fff',
-              border: 'none',
-              borderRadius: '4px',
+              border: selectedType === type ? '2px solid #fff' : '2px solid transparent',
+              borderRadius: '25px',
               cursor: 'pointer',
-              fontFamily: 'monospace',
-              fontSize: '12px'
+              fontFamily: 'system-ui, -apple-system, sans-serif',
+              fontSize: '14px',
+              fontWeight: selectedType === type ? 'bold' : 'normal',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              transition: 'all 0.2s ease',
+              transform: selectedType === type ? 'scale(1.05)' : 'scale(1)'
+            }}
+            onMouseEnter={(e) => {
+              if (selectedType !== type) {
+                e.currentTarget.style.background = 'rgba(255, 255, 255, 0.2)'
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (selectedType !== type) {
+                e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'
+              }
             }}
           >
-            Hide Controls
+            <span>{emoji}</span>
+            <span>{label}</span>
           </button>
-        </div>
-      )}
+        ))}
+      </div>
 
-      {!showControls && (
-        <button
-          onClick={() => setShowControls(true)}
-          style={{
-            position: 'absolute',
-            top: 20,
-            left: 20,
-            padding: '10px',
-            background: 'rgba(0,0,0,0.7)',
-            color: '#fff',
-            border: '1px solid #444',
-            borderRadius: '4px',
-            cursor: 'pointer',
-            fontFamily: 'monospace'
-          }}
-        >
-          ⚙️
-        </button>
-      )}
+      <div style={{
+        position: 'absolute',
+        top: 20,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        color: 'rgba(255, 255, 255, 0.5)',
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '14px',
+        textAlign: 'center',
+        pointerEvents: 'none'
+      }}>
+        Click anywhere to plant
+      </div>
     </div>
   )
 }
